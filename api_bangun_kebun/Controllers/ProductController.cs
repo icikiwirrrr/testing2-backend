@@ -1,6 +1,10 @@
 ﻿using api_bangun_kebun.Contexts;
 using api_bangun_kebun.Models;
 using Microsoft.AspNetCore.Mvc;
+using CloudinaryDotNet;
+using CloudinaryDotNet.Actions;
+using Npgsql.BackendMessages;
+using System.Security.Principal;
 
 namespace api_bangun_kebun.Controllers
 {
@@ -8,12 +12,59 @@ namespace api_bangun_kebun.Controllers
     [Route("bangunKebun/[controller]")]
     public class ProductController : ControllerBase
     {
-        public readonly string __constr;
+        private readonly string __constr;
         private readonly IConfiguration __config;
+        private readonly Cloudinary _cloudinary;
+
         public ProductController(IConfiguration configuration)
         {
             __config = configuration;
             __constr = __config.GetConnectionString("koneksi");
+
+            // Inisialisasi Cloudinary
+            var cloudName = __config["Cloudinary:CloudName"];
+            var apiKey = __config["Cloudinary:ApiKey"];
+            var apiSecret = __config["Cloudinary:ApiSecret"];
+            var account = new Account(cloudName, apiKey, apiSecret);
+            _cloudinary = new Cloudinary(account);
+        }
+
+        [HttpPost("uploadImage")]
+        public async Task<IActionResult> UploadImage(IFormFile image)
+        {
+            try
+            {
+                if (image == null || image.Length == 0)
+                {
+                    return BadRequest(new { message = "Gambar tidak ditemukan" });
+                }
+
+                using var stream = image.OpenReadStream();
+                var uploadParams = new ImageUploadParams
+                {
+                    File = new FileDescription(image.FileName, stream),
+                    Folder = "products",
+                    UseFilename = true,
+                    UniqueFilename = true
+                };
+
+                var uploadResult = await _cloudinary.UploadAsync(uploadParams);
+
+                if (uploadResult.StatusCode == System.Net.HttpStatusCode.OK)
+                {
+                    return Ok(new { imageUrl = uploadResult.SecureUrl.ToString() });
+                }
+
+                return StatusCode(500, new { message = "Gagal mengunggah gambar ke Cloudinary" });
+            }
+            catch (Exception ex)
+            {
+                return StatusCode(500, new
+                {
+                    message = "Terjadi kesalahan saat mengunggah gambar.",
+                    error = ex.Message
+                });
+            }
         }
 
         [HttpGet("dataProduct")]
